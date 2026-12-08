@@ -4,7 +4,7 @@ An agentic RAG support assistant for the FastAPI stack. It answers documentation
 
 Built with LangGraph, MCP (FastMCP), Qdrant, FastAPI and Chainlit. Retrieval runs on local models, and the whole stack starts with `docker compose up`.
 
-> **Status.** The retrieval numbers below are measured. The LLM-based columns (faithfulness, answer correctness, tool accuracy, cost) read "not run" until `python -m evals.run_evals agent` has been run with an API key; nothing in this README is estimated. There is no hosted demo yet.
+> **Status.** Every number below is measured, on the full 120-question set, with the agent running on a local 7B model (`qwen2.5:7b` through Ollama on an RTX 4060). Web search was not configured for the run, so all 20 web questions ended in refusals; see the notes under the table. There is no hosted demo yet.
 
 ## What it does
 
@@ -80,10 +80,28 @@ Three retrieval configurations, same questions, same index:
 <!-- EVAL_TABLE_START -->
 | Configuration | Recall@5 | MRR@5 | Retrieval p50 | Faithfulness | Answer correctness | Tool accuracy | End-to-end p50 | Cost / query |
 |---|---|---|---|---|---|---|---|---|
-| Vector search only | 90.0% | 0.769 | 14 ms | not run | not run | not run | not run | not run |
-| Hybrid search (dense + BM25, RRF) | 94.3% | 0.774 | 66 ms | not run | not run | not run | not run | not run |
-| Hybrid + cross-encoder reranker | 95.7% | 0.814 | 737 ms | not run | not run | not run | not run | not run |
+| Vector search only | 90.0% | 0.769 | 14 ms | 0.91 | 0.63 | 93.3% | 3.9 s | $0.00000 |
+| Hybrid search (dense + BM25, RRF) | 94.3% | 0.774 | 66 ms | 0.94 | 0.63 | 90.8% | 3.8 s | $0.00000 |
+| Hybrid + cross-encoder reranker | 95.7% | 0.814 | 737 ms | 0.96 | 0.66 | 94.2% | 5.0 s | $0.00000 |
 <!-- EVAL_TABLE_END -->
+
+What the agent numbers say (final configuration, hybrid + reranker):
+
+| Target from the plan | Result | |
+|---|---|---|
+| Recall@5 at least 85% | 95.7% | met |
+| Faithfulness at least 0.90 | 0.96 | met |
+| Correct refusals at least 9 of 10 | 10 of 10 | met |
+| Tool selection accuracy at least 95% | 94.2% | missed by one question |
+| p50 response time at most 5 s | 5.0 s | borderline |
+
+- **Answer correctness is 0.66 overall but 0.84 on documentation questions.** The gap is the 20 web questions: no `TAVILY_API_KEY` was set, so the web tool returned "not configured", the agent correctly refused all 20, and each scored 0. That row measures a missing key, not the agent.
+- **The misses on documentation questions are false refusals.** 7 of 70 were refused: the 7B grader judged the retrieved passages insufficient, and with no web search available the agent declined. In 6 of the 7 the expected page was among the retrieved passages, so the grader was too strict; the seventh was a genuine retrieval miss. The agent never invented an answer, and it declined some it could have given.
+- **Better retrieval gives better answers.** From vector-only to hybrid + reranker, faithfulness rises from 0.91 to 0.96 and correctness on documentation questions from 0.81 to 0.84. The differences are small and the sample is 70 questions.
+- **The judge is the same 7B model as the agent.** A model grading its own answers is a weak judge, so treat faithfulness and correctness as indicative. Set `JUDGE_MODEL` to a stronger model to re-grade.
+- **Email: 4 of 4 drafts were held for human approval, but only 2 of 4 tasks completed.** For "email the requester of ticket SD-1003" the model drafted to an address it had guessed instead of looking the ticket up. The agent rejects any recipient that did not come from the user or from a looked-up ticket, so those two drafts never reached the reviewer; the model then did not recover by calling `get_ticket`. The tool-accuracy metric counts these as correct tool choices, so it overstates the email tasks.
+- **Cost is zero because the model is local.** A partial run on Gemini's free tier (73 questions before the 500 requests per day quota ran out) cost about $0.0015 per question at list price and scored 0.97 correctness on documentation questions; it is recorded in `evals/results/summary.json` but not in the table, because it is incomplete.
+- End-to-end latency excludes rate-limit pacing and was measured with the GPU shared with another application.
 
 What the retrieval numbers say, and what they do not:
 
@@ -150,10 +168,10 @@ python -m evals.run_evals report       # rewrites the table above from the recor
 
 ## Run it
 
-Needs Docker and one free LLM key (Gemini or Groq).
+Needs Docker and an LLM: either a local model through [Ollama](https://ollama.com) or a hosted key (Gemini or Groq free tier).
 
 ```bash
-cp .env.example .env        # set GEMINI_API_KEY (or switch LLM_MODEL to Groq)
+cp .env.example .env        # choose the model: local Ollama, Gemini or Groq
 docker compose up --build
 ```
 
@@ -211,7 +229,7 @@ tests/           unit and end-to-end tests with a scripted LLM
 |---|---|
 | Agent | LangGraph (state graph, interrupts, checkpoints) |
 | Tools | MCP over streamable HTTP, FastMCP |
-| LLM | Any LiteLLM model; Gemini or Groq free tier by default |
+| LLM | Any LiteLLM model: local through Ollama, or Gemini / Groq |
 | Embeddings | `BAAI/bge-small-en-v1.5`, local ONNX |
 | Sparse | BM25 with IDF computed by Qdrant |
 | Reranker | `Xenova/ms-marco-MiniLM-L-6-v2`, local ONNX |

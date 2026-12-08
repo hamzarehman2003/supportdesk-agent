@@ -48,7 +48,11 @@ async def test_email_approval_round_trip_over_http(env):
     app = create_app(env.settings, graph=env.graph(llm))
     async with app.router.lifespan_context(app), client_for(app) as client:
         first = parse_sse(
-            (await client.post("/chat", json={"message": "Email maria", "session_id": "s1"})).text
+            (
+                await client.post(
+                    "/chat", json={"message": "Email maria@example.com", "session_id": "s1"}
+                )
+            ).text
         )
         assert first[-1]["awaiting_approval"] is True
         assert any(e["type"] == "interrupt" for e in first)
@@ -87,10 +91,10 @@ def test_missing_llm_key_is_named(monkeypatch):
 
     for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    hint = missing_llm_key("gemini/gemini-2.5-flash")
+    hint = missing_llm_key("gemini/gemini-3.5-flash-lite")
     assert hint is not None and "GEMINI_API_KEY" in hint
     monkeypatch.setenv("GEMINI_API_KEY", "x")
-    assert missing_llm_key("gemini/gemini-2.5-flash") is None
+    assert missing_llm_key("gemini/gemini-3.5-flash-lite") is None
 
 
 async def test_validation_and_health(env):

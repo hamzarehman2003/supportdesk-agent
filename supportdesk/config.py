@@ -14,11 +14,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # --- LLM (any LiteLLM model string; swap provider by changing this one line) ---
-    llm_model: str = "gemini/gemini-2.5-flash"
+    llm_model: str = "gemini/gemini-3.5-flash-lite"
     judge_model: str | None = None  # defaults to llm_model
     llm_timeout_s: float = 60.0
     llm_max_retries: int = 4
     llm_min_interval_s: float = 0.0  # set e.g. 4.5 to stay under a 15 requests/min free tier
+    # Context window for local Ollama models (ignored for hosted models). Ollama's default
+    # of 4096 tokens is too small for five retrieved passages plus the conversation.
+    llm_num_ctx: int = 8192
 
     # --- Retrieval ---
     embedding_model: str = "BAAI/bge-small-en-v1.5"

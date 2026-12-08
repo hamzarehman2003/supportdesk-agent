@@ -1,6 +1,6 @@
 """LLM access through LiteLLM, behind a small interface so tests can script it.
 
-The provider is one config value (`LLM_MODEL`, e.g. `gemini/gemini-2.5-flash` or
+The provider is one config value (`LLM_MODEL`, e.g. `gemini/gemini-3.5-flash-lite` or
 `groq/llama-3.3-70b-versatile`); nothing else in the code base knows which one is used.
 """
 
@@ -84,6 +84,7 @@ class LiteLLMClient:
         self.model = model or self.settings.llm_model
         self._last_call = 0.0
         self._pace = asyncio.Lock()
+        self.paced_s = 0.0  # total time spent waiting for the rate-limit pacing
 
     async def _wait_for_slot(self) -> None:
         """Optional client-side pacing so free-tier rate limits are not hit during evals."""
@@ -93,6 +94,7 @@ class LiteLLMClient:
         async with self._pace:
             wait = self._last_call + interval - time.monotonic()
             if wait > 0:
+                self.paced_s += wait  # lets the evals subtract pacing from latency
                 await asyncio.sleep(wait)
             self._last_call = time.monotonic()
 
@@ -107,6 +109,9 @@ class LiteLLMClient:
     ) -> LLMResult:
         import litellm
 
+        # Some models reject optional parameters (e.g. temperature); drop those instead of
+        # failing, so switching LLM_MODEL never needs a code change.
+        litellm.drop_params = True
         await self._wait_for_slot()
         kwargs: dict[str, Any] = {
             "model": self.model,
@@ -115,6 +120,8 @@ class LiteLLMClient:
             "timeout": self.settings.llm_timeout_s,
             "num_retries": self.settings.llm_max_retries,
         }
+        if self.model.startswith("ollama"):
+            kwargs["num_ctx"] = self.settings.llm_num_ctx
         if max_tokens:
             kwargs["max_tokens"] = max_tokens
         if tools:

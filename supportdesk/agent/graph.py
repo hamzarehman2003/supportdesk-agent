@@ -83,6 +83,13 @@ def _history(state: AgentState, include_current: bool = True) -> list[dict]:
     return messages[-HISTORY_MESSAGES:]
 
 
+def _recipient_is_known(address: str, state: AgentState, scratch: list[dict]) -> bool:
+    """True if the address was typed by the user or returned by a tool in this turn."""
+    seen = [m.get("content") or "" for m in state.get("messages", []) if m["role"] == "user"]
+    seen += [m.get("content") or "" for m in scratch if m["role"] == "tool"]
+    return address.strip().lower() in " ".join(seen).lower()
+
+
 def _tool_message(call_id: str, result: Any) -> dict:
     return {"role": "tool", "tool_call_id": call_id, "content": json.dumps(result, default=str)}
 
@@ -369,6 +376,19 @@ def build_graph(
                         _tool_message(
                             call["id"],
                             {"error": "send_email needs a valid 'to', a subject and a body."},
+                        )
+                    )
+                elif not _recipient_is_known(arguments["to"], state, scratch):
+                    # The model may not invent an address: it has to come from the user
+                    # or from a ticket it looked up in this turn.
+                    scratch.append(
+                        _tool_message(
+                            call["id"],
+                            {
+                                "error": f"Recipient {arguments['to']} was not given by the user "
+                                "and does not appear in any ticket you looked up. Look up the "
+                                "ticket to get the requester's address, or ask the user for it."
+                            },
                         )
                     )
                 else:

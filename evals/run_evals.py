@@ -239,9 +239,53 @@ async def judge_correctness(judge, question: dict, answer: str) -> float | None:
         return None
 
 
-async def answer_question(graph, question: dict, mode: str) -> dict:
-    """Run one test question through the agent, auto-approving any email draft."""
+TRANSIENT_ERRORS = ("RateLimitError", "ServiceUnavailableError", "InternalServerError",
+                    "Timeout", "APIConnectionError", "MidStreamFallbackError")  # fmt: skip
+
+
+class PatientLLM:
+    """Retries a call when the provider is rate limited or overloaded.
+
+    Free tiers throttle per minute, so an eval run needs to wait rather than fail. The
+    time lost to failed attempts and waiting is added to `paced_s`, which keeps it out
+    of the reported latency: it measures the free tier, not the system.
+    """
+
+    def __init__(self, inner, attempts: int = 8, log=print):
+        self.inner = inner
+        self.attempts = attempts
+        self.log = log
+        self.lost_s = 0.0
+        self.retries = 0
+
+    @property
+    def paced_s(self) -> float:
+        return getattr(self.inner, "paced_s", 0.0) + self.lost_s
+
+    async def complete(self, messages, **kwargs):
+        for attempt in range(1, self.attempts + 1):
+            started = time.perf_counter()
+            try:
+                return await self.inner.complete(messages, **kwargs)
+            except Exception as exc:
+                if type(exc).__name__ not in TRANSIENT_ERRORS or attempt == self.attempts:
+                    raise
+                wait = min(30 * attempt, 120)
+                self.log(f"    {type(exc).__name__}; retrying in {wait}s ({attempt})")
+                await asyncio.sleep(wait)
+                self.retries += 1
+                self.lost_s += time.perf_counter() - started
+
+
+async def answer_question(graph, question: dict, mode: str, llm=None) -> dict:
+    """Run one test question through the agent, auto-approving any email draft.
+
+    Pass the `llm` client so that time spent in rate-limit pacing (an artefact of running
+    on a free tier, not of the system) is excluded from the reported latency.
+    """
     from supportdesk.agent.runner import run_turn
+
+    paced_before = getattr(llm, "paced_s", 0.0)
 
     session = f"eval-{uuid.uuid4().hex[:10]}"
     final: dict = {}
@@ -254,6 +298,7 @@ async def answer_question(graph, question: dict, mode: str) -> dict:
         async for event in run_turn(graph, session, resume={"approved": True}):
             final = event
         latency += final["latency_s"]
+    latency -= getattr(llm, "paced_s", 0.0) - paced_before
     return {**final, "latency_s": round(latency, 3), "approval_requested": approval_requested}
 
 
@@ -297,8 +342,8 @@ async def run_agent(modes: list[str], categories: list[str] | None, limit: int |
 
     settings = get_settings()
     retriever = Retriever(settings)
-    llm = LiteLLMClient(settings)
-    judge = LiteLLMClient(settings, model=settings.judge_model or settings.llm_model)
+    llm = PatientLLM(LiteLLMClient(settings))
+    judge = PatientLLM(LiteLLMClient(settings, model=settings.judge_model or settings.llm_model))
     questions = [q for q in load_testset() if not categories or q["category"] in categories]
     if limit:
         questions = questions[:limit]
@@ -331,7 +376,7 @@ async def run_agent(modes: list[str], categories: list[str] | None, limit: int |
                 row = {"id": q["id"], "category": q["category"],
                        "expected_tool": q["expected_tool"]}  # fmt: skip
                 try:
-                    final = await answer_question(graph, q, mode)
+                    final = await answer_question(graph, q, mode, llm)
                     row.update({
                         "answer": final["answer"], "tools_called": final["tools_called"],
                         "refused": final["refused"], "doc_source": final["doc_source"],
@@ -351,7 +396,7 @@ async def run_agent(modes: list[str], categories: list[str] | None, limit: int |
                             )
                             row["correctness"] = await judge_correctness(judge, q, final["answer"])
                 except Exception as exc:  # keep going; failed questions are retried on resume
-                    row["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                    row["error"] = f"{type(exc).__name__}: {' '.join(str(exc).split())[:400]}"
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
                 out.flush()
                 if not row.get("error"):
@@ -367,6 +412,40 @@ async def run_agent(modes: list[str], categories: list[str] | None, limit: int |
                                       "complete": len(rows) == len(load_testset())}  # fmt: skip
             save_summary(summary)
             print(json.dumps(summary["agent"][mode], indent=2))
+
+
+def summarize_agent() -> None:
+    """Recompute the agent summary from the recorded per-question rows (no LLM calls).
+
+    Useful when a run stopped part-way, for example on a free tier's daily quota.
+    """
+    from supportdesk.config import get_settings
+
+    settings = get_settings()
+    total = len(load_testset())
+    summary = load_summary()
+    summary.setdefault("agent", {})
+    for mode in MODES:
+        path = RUNS / f"agent_{mode}.jsonl"
+        if not path.exists():
+            continue
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        rows = [row for row in rows if not row.get("error")]
+        if not rows:
+            continue
+        counts: dict[str, int] = {}
+        for row in rows:
+            counts[row["category"]] = counts.get(row["category"], 0) + 1
+        summary["agent"][mode] = {
+            **agent_metrics(rows),
+            **environment(),
+            "llm_model": settings.llm_model,
+            "judge_model": settings.judge_model or settings.llm_model,
+            "questions_by_category": counts,
+            "complete": len(rows) == total,
+        }
+        print(mode, json.dumps(summary["agent"][mode], indent=2))
+    save_summary(summary)
 
 
 # --------------------------------------------------------------------- report
@@ -502,6 +581,7 @@ def main() -> int:
                            choices=("docs", "web", "ticket", "unanswerable"))  # fmt: skip
             p.add_argument("--limit", type=int)
     sub.add_parser("report")
+    sub.add_parser("summarize")
     sub.add_parser("check").add_argument("--update-baseline", action="store_true")
     ablation = sub.add_parser("rerankers")
     ablation.add_argument("--models", nargs="+", required=True)
@@ -510,6 +590,8 @@ def main() -> int:
 
     if args.command == "retrieval":
         run_retrieval(args.modes)
+    elif args.command == "summarize":
+        summarize_agent()
     elif args.command == "rerankers":
         run_rerankers(args.models, args.candidates)
     elif args.command == "agent":

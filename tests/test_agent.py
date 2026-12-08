@@ -198,6 +198,30 @@ async def test_invalid_email_draft_never_reaches_the_reviewer(env):
     assert final["answer"] == "I need a valid email address."
 
 
+async def test_invented_recipient_is_rejected_until_the_ticket_is_looked_up(env):
+    env.store.create("JWT expiry", "Tokens expire early.", "aisha@example.com", "normal")
+    llm = ScriptedLLM(
+        intent="support",
+        support=[
+            # First the model guesses an address that nobody gave it.
+            tool_call("send_email", to="customer@example.com", subject="Resolved", body="Done."),
+            tool_call("get_ticket", ticket_id="SD-1001"),
+            tool_call("send_email", to="aisha@example.com", subject="Resolved", body="Done."),
+            say("Sent."),
+        ],
+    )
+    graph = env.graph(llm)
+    _, final = await collect(graph, "s1", message="Email the requester of SD-1001 that it's fixed")
+
+    # The guessed address never reached the reviewer; the looked-up one did.
+    assert final["awaiting_approval"] is True
+    assert final["draft"]["to"] == "aisha@example.com"
+    rejection = json.loads(
+        [c for c in llm.calls if c["node"] == "support"][1]["messages"][-1]["content"]
+    )
+    assert "customer@example.com" in rejection["error"]
+
+
 async def test_small_talk_uses_no_tools(env):
     llm = ScriptedLLM(intent="chat")
     _, final = await collect(env.graph(llm), "s1", message="hi")
