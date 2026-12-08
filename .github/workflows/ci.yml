@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          enable-cache: true
-      - run: uv pip install --system -e ".[dev,tracing]"
+          cache: pip
+      - run: pip install -e ".[dev,tracing]"
       - run: ruff check .
       - run: ruff format --check .
       # No API key or model download needed: the LLM is scripted and search is faked.
@@ -33,11 +33,11 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          enable-cache: true
-      - run: uv pip install --system -e ".[dev]"
+          cache: pip
+      - run: pip install -e ".[dev]"
       - name: Cache models, docs and index
         uses: actions/cache@v4
         with:
@@ -71,11 +71,11 @@ jobs:
       LLM_MIN_INTERVAL_S: "4.5"
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          enable-cache: true
-      - run: uv pip install --system -e ".[dev]"
+          cache: pip
+      - run: pip install -e ".[dev]"
       - uses: actions/cache@v4
         with:
           path: |
