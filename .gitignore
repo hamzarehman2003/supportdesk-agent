@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# Downloaded docs, vector index, local databases and model caches are rebuilt by `supportdesk-ingest`
+data/
+.cache/
+
+# Per-question eval dumps are large; the summary files in evals/results/ are committed
+evals/results/runs/
+.chainlit/
+.files/

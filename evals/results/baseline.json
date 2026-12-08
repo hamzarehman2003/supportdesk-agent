@@ -1,0 +1,151 @@
+{
+  "knowledge_base": {
+    "pages": 290,
+    "chunks": 2862,
+    "sources": {
+      "fastapi": "0124309e",
+      "sqlmodel": "1880c7c8",
+      "pydantic": "25159a92",
+      "starlette": "3b1f01ec"
+    }
+  },
+  "retrieval": {
+    "dense": {
+      "questions": 70,
+      "recall_at_5": 0.9,
+      "mrr_at_5": 0.7695,
+      "retrieval_p50_ms": 14.4,
+      "retrieval_p95_ms": 17.6,
+      "run_at": "2026-12-08T09:58:58+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11",
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "candidate_k": 10
+    },
+    "hybrid": {
+      "questions": 70,
+      "recall_at_5": 0.9429,
+      "mrr_at_5": 0.774,
+      "retrieval_p50_ms": 65.6,
+      "retrieval_p95_ms": 82.0,
+      "run_at": "2026-12-08T09:59:03+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11",
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "candidate_k": 10
+    },
+    "hybrid_rerank": {
+      "questions": 70,
+      "recall_at_5": 0.9571,
+      "mrr_at_5": 0.8143,
+      "retrieval_p50_ms": 736.6,
+      "retrieval_p95_ms": 1173.0,
+      "run_at": "2026-12-08T10:00:00+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11",
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "candidate_k": 10
+    }
+  },
+  "reranker_ablation": {
+    "Xenova/ms-marco-MiniLM-L-6-v2 @ 10": {
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "candidate_k": 10,
+      "questions": 70,
+      "recall_at_5": 0.9571,
+      "mrr_at_5": 0.8143,
+      "retrieval_p50_ms": 893.6,
+      "retrieval_p95_ms": 1365.0,
+      "run_at": "2026-12-08T09:45:28+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "Xenova/ms-marco-MiniLM-L-6-v2 @ 20": {
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "candidate_k": 20,
+      "questions": 70,
+      "recall_at_5": 0.9429,
+      "mrr_at_5": 0.7676,
+      "retrieval_p50_ms": 1648.0,
+      "retrieval_p95_ms": 2908.3,
+      "run_at": "2026-12-08T09:47:39+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "Xenova/ms-marco-MiniLM-L-12-v2 @ 10": {
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-12-v2",
+      "candidate_k": 10,
+      "questions": 70,
+      "recall_at_5": 0.9429,
+      "mrr_at_5": 0.8112,
+      "retrieval_p50_ms": 1333.3,
+      "retrieval_p95_ms": 1595.5,
+      "run_at": "2026-12-08T09:49:33+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "Xenova/ms-marco-MiniLM-L-12-v2 @ 20": {
+      "reranker_model": "Xenova/ms-marco-MiniLM-L-12-v2",
+      "candidate_k": 20,
+      "questions": 70,
+      "recall_at_5": 0.9286,
+      "mrr_at_5": 0.7743,
+      "retrieval_p50_ms": 2645.7,
+      "retrieval_p95_ms": 5325.2,
+      "run_at": "2026-12-08T09:53:00+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "jinaai/jina-reranker-v1-turbo-en @ 10": {
+      "reranker_model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidate_k": 10,
+      "questions": 70,
+      "recall_at_5": 0.9571,
+      "mrr_at_5": 0.7629,
+      "retrieval_p50_ms": 843.3,
+      "retrieval_p95_ms": 1259.1,
+      "run_at": "2026-12-08T09:54:16+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "jinaai/jina-reranker-v1-turbo-en @ 20": {
+      "reranker_model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidate_k": 20,
+      "questions": 70,
+      "recall_at_5": 0.9286,
+      "mrr_at_5": 0.7469,
+      "retrieval_p50_ms": 1508.6,
+      "retrieval_p95_ms": 1921.0,
+      "run_at": "2026-12-08T09:56:09+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    },
+    "BAAI/bge-reranker-base @ 20": {
+      "questions": 70,
+      "recall_at_5": 0.9286,
+      "mrr_at_5": 0.7607,
+      "retrieval_p50_ms": 7578.5,
+      "retrieval_p95_ms": 16708.4,
+      "run_at": "2026-12-08T09:43:36+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11",
+      "reranker_model": "BAAI/bge-reranker-base",
+      "candidate_k": 20
+    },
+    "BAAI/bge-reranker-base @ 10": {
+      "reranker_model": "BAAI/bge-reranker-base",
+      "candidate_k": 10,
+      "questions": 70,
+      "recall_at_5": 0.9286,
+      "mrr_at_5": 0.775,
+      "retrieval_p50_ms": 4672.8,
+      "retrieval_p95_ms": 6269.2,
+      "run_at": "2026-12-08T10:05:40+00:00",
+      "machine": "Intel64 Family 6 Model 151 Stepping 5, GenuineIntel",
+      "python": "3.13.11"
+    }
+  }
+}

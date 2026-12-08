@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_agent_eval:
+        description: "Also run the LLM-based agent eval (needs the GEMINI_API_KEY secret)"
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv pip install --system -e ".[dev,tracing]"
+      - run: ruff check .
+      - run: ruff format --check .
+      # No API key or model download needed: the LLM is scripted and search is faked.
+      - run: pytest -q
+
+  retrieval-eval:
+    name: Retrieval eval (regression gate)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv pip install --system -e ".[dev]"
+      - name: Cache models, docs and index
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/models
+            data
+          key: kb-${{ hashFiles('supportdesk/ingestion/**', 'supportdesk/retrieval/**') }}
+      - name: Build the index
+        run: python -m supportdesk.ingestion.cli --if-empty
+      - name: Check test set labels against the docs
+        run: python -m evals.validate_testset
+      - name: Measure Recall@5 for all three configurations
+        run: python -m evals.run_evals retrieval
+      - name: Fail if a metric dropped more than 3 points below the recorded baseline
+        run: python -m evals.run_evals check
+      - run: python -m evals.run_evals report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/results/
+
+  agent-eval:
+    name: Agent eval (manual, needs an LLM key)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_agent_eval
+    runs-on: ubuntu-latest
+    needs: retrieval-eval
+    timeout-minutes: 180
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      LLM_MIN_INTERVAL_S: "4.5"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv pip install --system -e ".[dev]"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/models
+            data
+          key: kb-${{ hashFiles('supportdesk/ingestion/**', 'supportdesk/retrieval/**') }}
+      - run: python -m supportdesk.ingestion.cli --if-empty
+      - run: python -m evals.run_evals agent --modes hybrid_rerank
+      - run: python -m evals.run_evals check
+      - run: python -m evals.run_evals report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-eval-results
+          path: evals/results/
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build

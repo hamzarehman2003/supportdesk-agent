@@ -1,0 +1,103 @@
+# One command: docker compose up --build
+# Then open http://localhost:8080 (chat UI). API docs: http://localhost:8000/docs
+# If a port is taken, set UI_PORT, API_PORT or MCP_PORT in .env.
+#
+# The first start downloads the documentation and the embedding models and builds the
+# search index, which takes several minutes. Later starts reuse the volumes.
+
+x-backend: &backend
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment: &backend-env
+    QDRANT_URL: http://qdrant:6333
+    DATABASE_URL: postgresql+psycopg://supportdesk:supportdesk@postgres:5432/supportdesk
+    MCP_URL: http://mcp:8001/mcp
+  volumes:
+    - models:/app/.cache
+    - data:/app/data
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes:
+      - qdrant:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: supportdesk
+      POSTGRES_PASSWORD: supportdesk
+      POSTGRES_DB: supportdesk
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supportdesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-off job: fetch the docs, chunk, embed and index them. Skips if already indexed.
+  ingest:
+    <<: *backend
+    command: ["python", "-m", "supportdesk.ingestion.cli", "--if-empty"]
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    restart: "no"
+
+  # The MCP tool server runs as its own service, so any MCP client can connect to it.
+  mcp:
+    <<: *backend
+    command: ["python", "-m", "supportdesk.mcp_server.server", "--warm-up"]
+    ports:
+      - "${MCP_PORT:-8001}:8001"
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 300s  # the first start downloads the retrieval models
+
+  api:
+    <<: *backend
+    command: ["python", "-m", "supportdesk.api.app"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      mcp:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ui:
+    build: ./ui
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "${UI_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  qdrant:
+  postgres:
+  models:
+  data:
